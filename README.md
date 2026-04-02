@@ -1,4 +1,4 @@
-# MathTrack — Singapore MOE Secondary Math Tuition Dashboard
+# YAYTuition — Singapore MOE Secondary Math Tuition Dashboard
 ### Built with Python + Streamlit
 
 ---
