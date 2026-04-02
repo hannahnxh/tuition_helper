@@ -1,5 +1,5 @@
 """
-MathTrack — Singapore MOE Secondary Math Tuition Dashboard
+YAYTuition — Singapore MOE Secondary Math Tuition Dashboard
 Run with: streamlit run app.py
 """
 
@@ -14,7 +14,7 @@ import paper_export
 from topics import TOPICS, ALL_TOPICS, SYLLABUS, FORMULA_SHEET
 
 st.set_page_config(
-    page_title="MathTrack",
+    page_title="YAYTuition",
     page_icon="",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -116,11 +116,11 @@ def _group_questions(questions):
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 
 with st.sidebar:
-    st.markdown('<div style="padding:4px 0 18px"><div style="font-size:20px;font-weight:800;color:#1e293b">MathTrack</div><div style="font-size:11px;color:#94a3b8;margin-top:2px">SG Tuition Dashboard</div></div>', unsafe_allow_html=True)
+    st.markdown('<div style="padding:4px 0 18px"><div style="font-size:20px;font-weight:800;color:#1e293b">YAYTuition</div><div style="font-size:11px;color:#94a3b8;margin-top:2px">SG Tuition Dashboard</div></div>', unsafe_allow_html=True)
     page = st.radio("Nav", ["Students", "Syllabus", "Paper Analyser", "Question Bank", "Practice Papers", "Settings"], label_visibility="collapsed")
     st.markdown("---")
     st.download_button("Export Backup", data=storage.export_backup(),
-        file_name=f"mathtrack-backup-{date.today()}.json", mime="application/json", use_container_width=True)
+        file_name=f"yaytuition-backup-{date.today()}.json", mime="application/json", use_container_width=True)
     st.markdown('<div style="color:#94a3b8;font-size:10px;text-align:center;margin-top:4px">Save to Google Drive</div>', unsafe_allow_html=True)
 
 if "api_key" not in st.session_state:
@@ -274,7 +274,7 @@ elif "Syllabus" in page:
                 st.markdown(f'<div class="formula-row"><span class="formula-name">{name}</span><span class="formula-val">{formula}</span></div>', unsafe_allow_html=True)
             st.markdown('</div>', unsafe_allow_html=True)
 
-        txt = "MATHTRACK — MOE O-LEVEL MATHEMATICS FORMULA SHEET\n" + "="*52 + "\n\n"
+        txt = "YAYTuition — MOE O-LEVEL MATHEMATICS FORMULA SHEET\n" + "="*52 + "\n\n"
         for section, formulas in FORMULA_SHEET.items():
             txt += f"\n{section.upper()}\n" + "-"*len(section) + "\n"
             for name, val in formulas:
