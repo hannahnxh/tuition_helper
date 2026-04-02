@@ -130,3 +130,23 @@ Angles & Triangles · Congruence & Similarity · Pythagoras & Trigonometry · Me
 
 **Statistics & Probability**
 Statistical Diagrams · Averages & Spread · Probability · Permutations & Combinations
+
+---
+
+## Project Structure
+
+```
+mathtrack_streamlit/
+├── app.py            # Main Streamlit app (all pages)
+├── topics.py         # MOE syllabus topic list
+├── storage.py        # JSON file read/write helpers
+├── claude_api.py     # Anthropic API call for paper analysis
+├── requirements.txt
+├── README.md
+└── data/             # Auto-created on first run
+    ├── students.json
+    ├── qbank.json
+    └── .apikey
+```
+# tuition_helper
+
