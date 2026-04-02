@@ -3,11 +3,14 @@ MathTrack — Singapore MOE Secondary Math Tuition Dashboard
 Run with: streamlit run app.py
 """
 
+import re
 import streamlit as st
+from collections import defaultdict
 from datetime import date
 import storage
 import claude_api
 import pdf_render
+import paper_export
 from topics import TOPICS, ALL_TOPICS, SYLLABUS, FORMULA_SHEET
 
 st.set_page_config(
@@ -87,11 +90,34 @@ def avatar(name, size=44, idx=0):
     g = AVATAR_GRADS[idx % len(AVATAR_GRADS)]
     return f'<div class="avatar" style="width:{size}px;height:{size}px;background:{g};font-size:{size//2}px">{name[0].upper()}</div>'
 
+def _base_num(num):
+    """Extract the leading integer from a question number like '4ii' or '4(a)' → '4'."""
+    m = re.match(r'^(\d+)', str(num))
+    return m.group(1) if m else str(num)
+
+def topic_chips(topic):
+    """Render one or more comma-separated topics as HTML chips."""
+    if not topic:
+        return ""
+    parts = [t.strip() for t in str(topic).split(",") if t.strip()]
+    return "".join(f'<span class="topic-chip">{t}</span>' for t in parts)
+
+def _group_questions(questions):
+    """Group a list of questions by (paperTitle, base question number), preserving order."""
+    groups = defaultdict(list)
+    seen_keys = []
+    for q in questions:
+        key = (q.get("paperTitle", ""), _base_num(q.get("number", "0")))
+        if key not in groups:
+            seen_keys.append(key)
+        groups[key].append(q)
+    return [(k, groups[k]) for k in seen_keys]
+
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 
 with st.sidebar:
     st.markdown('<div style="padding:4px 0 18px"><div style="font-size:20px;font-weight:800;color:#1e293b">MathTrack</div><div style="font-size:11px;color:#94a3b8;margin-top:2px">SG Tuition Dashboard</div></div>', unsafe_allow_html=True)
-    page = st.radio("Nav", ["Students", "Syllabus", "Paper Analyser", "Question Bank", "Settings"], label_visibility="collapsed")
+    page = st.radio("Nav", ["Students", "Syllabus", "Paper Analyser", "Question Bank", "Practice Papers", "Settings"], label_visibility="collapsed")
     st.markdown("---")
     st.download_button("Export Backup", data=storage.export_backup(),
         file_name=f"mathtrack-backup-{date.today()}.json", mime="application/json", use_container_width=True)
@@ -403,6 +429,173 @@ elif "Question Bank" in page:
                         if q.get("solutionText"):
                             st.markdown(f'<div class="sol-box">{q["solutionText"]}</div>', unsafe_allow_html=True)
                     st.markdown('<hr style="border-color:#f1f5f9;margin:8px 0">', unsafe_allow_html=True)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# PRACTICE PAPERS
+# ═══════════════════════════════════════════════════════════════════════════════
+
+elif "Practice Papers" in page:
+    qbank = storage.load_qbank()
+    papers = storage.load_papers()
+    qbank_by_id = {q["id"]: q for q in qbank}
+
+    tab_create, tab_saved = st.tabs(["Create Paper", "Saved Papers"])
+
+    with tab_create:
+        st.markdown("### Build a Practice Paper")
+        st.markdown('<p style="color:#64748b;font-size:13px;margin-bottom:16px">Filter questions from your Question Bank, select the ones you want, then save as a practice paper.</p>', unsafe_allow_html=True)
+
+        # Deferred checkbox clear — must happen before any checkbox widgets render
+        if st.session_state.pop("pp_do_clear", False):
+            for key in list(st.session_state.keys()):
+                if key.startswith("pp_q_") or key.startswith("pp_g_"):
+                    del st.session_state[key]
+
+        if not qbank:
+            st.markdown('<div style="text-align:center;padding:40px 0;color:#94a3b8"><div style="font-size:13px">No questions yet — upload papers in the Paper Analyser first.</div></div>', unsafe_allow_html=True)
+        else:
+            # Filters
+            f1, f2, f3, f4 = st.columns([2, 2, 2, 2])
+            all_streams  = ["All"] + sorted({q.get("stream","")  for q in qbank if q.get("stream")})
+            all_subjects = ["All"] + sorted({q.get("subject","") for q in qbank if q.get("subject")})
+            all_levels   = ["All"] + sorted({q.get("level","")   for q in qbank if q.get("level")})
+            pf_stream  = f1.selectbox("Stream",  all_streams,           key="pf_stream")
+            pf_subject = f2.selectbox("Subject", all_subjects,          key="pf_subject")
+            pf_level   = f3.selectbox("Level",   all_levels,            key="pf_level")
+            pf_topic   = f4.selectbox("Topic",   ["All"] + ALL_TOPICS,  key="pf_topic")
+
+            filtered_q = [
+                q for q in qbank
+                if (pf_stream  == "All" or q.get("stream")  == pf_stream)
+                and (pf_subject == "All" or q.get("subject") == pf_subject)
+                and (pf_level   == "All" or q.get("level")   == pf_level)
+                and (pf_topic   == "All" or q.get("topic")   == pf_topic)
+            ]
+
+            st.markdown(f'<div style="color:#94a3b8;font-size:12px;margin:8px 0 12px">{len(filtered_q)} questions match your filters</div>', unsafe_allow_html=True)
+
+            # "Select all" / "Clear" operate on native checkbox session state keys
+            ca, cb = st.columns([1, 1])
+            if ca.button("Select all visible", use_container_width=True):
+                for q in filtered_q:
+                    st.session_state[f"pp_q_{q['id']}"] = True
+                st.rerun()
+            if cb.button("Clear selection", use_container_width=True):
+                for key in list(st.session_state.keys()):
+                    if key.startswith("pp_q_"):
+                        st.session_state[key] = False
+                st.rerun()
+
+            st.markdown("")
+            # Group by paper + base question number so parts stay together
+            for (paper_name, base), group_qs in _group_questions(filtered_q):
+                all_in_group = all(st.session_state.get(f"pp_q_{q['id']}", False) for q in group_qs)
+
+                gh_cb, gh_label = st.columns([1, 11])
+                grp_check = gh_cb.checkbox("", value=all_in_group, key=f"pp_g_{paper_name}_{base}")
+                if grp_check != all_in_group:
+                    for q in group_qs:
+                        st.session_state[f"pp_q_{q['id']}"] = grp_check
+                    st.rerun()
+                gh_label.markdown(f'<div style="font-size:11px;color:#94a3b8;padding-top:6px">{paper_name} · Q{base}</div>', unsafe_allow_html=True)
+
+                for q in group_qs:
+                    qid = q["id"]
+                    pad, col_cb, col_body = st.columns([1, 1, 10])
+                    # Let Streamlit own the checkbox state natively via its key
+                    col_cb.checkbox("", key=f"pp_q_{qid}")
+                    with col_body:
+                        marks_badge = f'<span style="background:#f8fafc;border:1px solid #e2e8f0;color:#64748b;border-radius:4px;padding:2px 8px;font-size:11px">{q["marks"]} marks</span>' if q.get("marks") else ""
+                        st.markdown(
+                            f'<div style="color:#1e293b;font-size:13px;line-height:1.6;margin-bottom:3px">'
+                            f'<strong style="color:#6366f1">Q{q.get("number","")}</strong>  {q.get("questionText","")}'
+                            f'</div>{topic_chips(q.get("topic",""))}{marks_badge}',
+                            unsafe_allow_html=True
+                        )
+                        if q.get("hasFigure"):
+                            img_bytes = storage.load_page_image(q.get("paperTitle",""), q.get("page", 1))
+                            if img_bytes:
+                                st.image(img_bytes, use_container_width=True)
+                st.markdown('<hr style="border-color:#f1f5f9;margin:8px 0">', unsafe_allow_html=True)
+
+            # Collect selected IDs from native checkbox state across ALL qbank questions
+            selected_ids = [q["id"] for q in qbank if st.session_state.get(f"pp_q_{q['id']}", False)]
+            n_sel = len(selected_ids)
+
+            st.markdown("---")
+            st.markdown(f'<div style="font-size:13px;color:#475569;margin-bottom:8px"><strong>{n_sel}</strong> question{"s" if n_sel != 1 else ""} selected</div>', unsafe_allow_html=True)
+            with st.form("save_paper_form"):
+                paper_title = st.text_input("Paper title", placeholder="e.g. Sec 3 Algebra Practice 1")
+                if st.form_submit_button("Save Practice Paper", type="primary", use_container_width=True):
+                    if not paper_title.strip():
+                        st.error("Please enter a title.")
+                    elif n_sel == 0:
+                        st.error("Select at least one question.")
+                    else:
+                        storage.create_paper(paper_title.strip(), selected_ids)
+                        st.session_state["pp_do_clear"] = True
+                        st.session_state["_pp_toast"] = f'"{paper_title.strip()}" saved with {n_sel} question{"s" if n_sel != 1 else ""}!'
+                        st.rerun()
+
+            # Toast shown at bottom of create tab, right after the save form
+            if "_pp_toast" in st.session_state:
+                st.toast(st.session_state.pop("_pp_toast"), icon="✅")
+
+    with tab_saved:
+        st.markdown("### Saved Practice Papers")
+        papers = storage.load_papers()
+        if not papers:
+            st.markdown('<div style="text-align:center;padding:40px 0;color:#94a3b8"><div style="font-size:13px">No practice papers yet — create one in the Build tab.</div></div>', unsafe_allow_html=True)
+        else:
+            for paper in reversed(papers):
+                qs = [qbank_by_id[qid] for qid in paper["questionIds"] if qid in qbank_by_id]
+                total_marks = sum(q.get("marks", 0) or 0 for q in qs)
+                created = paper["createdAt"][:10]
+                with st.expander(f"**{paper['title']}** · {len(qs)} questions{' · ' + str(total_marks) + ' marks' if total_marks else ''} · {created}"):
+                    dl_col, del_col = st.columns([3, 1])
+                    pdf_key = f"pdf_{paper['id']}"
+                    with dl_col:
+                        if pdf_key not in st.session_state:
+                            if st.button("Generate", key=f"gen_{paper['id']}", use_container_width=True):
+                                with st.spinner("Building…"):
+                                    st.session_state[pdf_key] = paper_export.build_practice_html(
+                                        paper["title"], _group_questions(qs), storage.load_page_image
+                                    )
+                                st.rerun()
+                        else:
+                            st.download_button(
+                                "Download (open → Save as PDF)",
+                                data=st.session_state[pdf_key],
+                                file_name=f"{paper['title'].replace(' ', '_')}.html",
+                                mime="text/html",
+                                key=f"dl_{paper['id']}",
+                                use_container_width=True,
+                            )
+                    with del_col:
+                        if st.button("Delete", key=f"del_{paper['id']}", use_container_width=True):
+                            storage.delete_paper(paper["id"])
+                            st.session_state.pop(pdf_key, None)
+                            st.rerun()
+
+                    st.markdown("")
+                    for (_, base), group_qs in _group_questions(qs):
+                        for q in group_qs:
+                            cn, cb = st.columns([1, 11])
+                            with cn:
+                                st.markdown(f'<span class="q-number">Q{q.get("number","")}</span>', unsafe_allow_html=True)
+                            with cb:
+                                marks_badge = f'<span style="background:#f8fafc;border:1px solid #e2e8f0;color:#64748b;border-radius:4px;padding:2px 8px;font-size:11px;margin-left:6px">{q["marks"]} marks</span>' if q.get("marks") else ""
+                                st.markdown(
+                                    f'<div style="color:#1e293b;font-size:13px;line-height:1.7;margin-bottom:4px">{q.get("questionText","")}</div>'
+                                    f'{topic_chips(q.get("topic",""))}{marks_badge}',
+                                    unsafe_allow_html=True
+                                )
+                                if q.get("hasFigure"):
+                                    img_bytes = storage.load_page_image(q.get("paperTitle",""), q.get("page", 1))
+                                    if img_bytes:
+                                        st.image(img_bytes, use_container_width=True)
+                        st.markdown('<hr style="border-color:#f1f5f9;margin:8px 0">', unsafe_allow_html=True)
+
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # SETTINGS

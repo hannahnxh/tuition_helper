@@ -12,6 +12,7 @@ from pathlib import Path
 DATA_DIR      = Path(__file__).parent / "data"
 STUDENTS_FILE = DATA_DIR / "students.json"
 QBANK_FILE    = DATA_DIR / "qbank.json"
+PAPERS_FILE   = DATA_DIR / "practice_papers.json"
 IMAGES_DIR    = DATA_DIR / "images"
 
 
@@ -89,6 +90,24 @@ def add_questions(questions, paper_title, stream="", subject="", level=""):
         q["addedAt"]    = datetime.now().isoformat()
         qbank.append(q)
     save_qbank(qbank)
+
+
+# ── Practice Papers ───────────────────────────────────────────────────────────
+
+def load_papers():
+    _ensure()
+    return json.loads(PAPERS_FILE.read_text()) if PAPERS_FILE.exists() else []
+
+def save_papers(papers):
+    _ensure(); PAPERS_FILE.write_text(json.dumps(papers, indent=2))
+
+def create_paper(title, question_ids):
+    papers = load_papers()
+    paper = {"id": _ts(), "title": title, "createdAt": datetime.now().isoformat(), "questionIds": question_ids}
+    papers.append(paper); save_papers(papers); return paper
+
+def delete_paper(pid):
+    save_papers([p for p in load_papers() if p["id"] != pid])
 
 
 # ── Backup / Restore ──────────────────────────────────────────────────────────
