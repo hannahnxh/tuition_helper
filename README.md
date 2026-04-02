@@ -27,7 +27,7 @@ Opens at **http://localhost:8501**
 
 The Paper Analyser uses Claude AI to read scanned exam papers.
 
-1. Get a free API key at https://console.anthropic.com
+1. Get a API key at https://console.anthropic.com
 2. Open the app → go to **Settings** → paste your key → Save
 3. Your key is stored in `data/.apikey` (gitignored)
 
@@ -35,13 +35,13 @@ The Paper Analyser uses Claude AI to read scanned exam papers.
 
 ## Features
 
-### 👨‍🎓 Students
+### Students
 - Add students with their Secondary level (Sec 1–5)
 - Log test scores with date and topic
 - Track topic mastery across all MOE Secondary Math topics using a 0–5 scale
 - See overall average and grade (A–F) at a glance
 
-### 📄 Paper Analyser
+### Paper Analyser
 - Upload a scanned PDF or image (JPG, PNG) of any Singapore exam paper
 - Claude reads the paper and automatically:
   - Extracts every question and sub-part
@@ -50,12 +50,12 @@ The Paper Analyser uses Claude AI to read scanned exam papers.
   - Identifies marks allocated
 - All extracted questions are saved to the Question Bank
 
-### 🗂️ Question Bank
+### Question Bank
 - Browse all extracted questions organised by MOE topic
 - Search by keyword or filter by topic
 - Expand any question to view its solution
 
-### ⚙️ Settings
+### Settings
 - Manage your Anthropic API key
 - Import a backup file to restore data
 
@@ -102,5 +102,4 @@ mathtrack_streamlit/
     ├── qbank.json
     └── .apikey
 ```
-# tuition_helper
 # tuition_helper
