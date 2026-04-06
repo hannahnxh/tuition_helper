@@ -296,7 +296,7 @@ elif "Paper Analyser" in page:
         pm1, pm2, pm3 = st.columns(3)
         pa_stream  = pm1.selectbox("Stream",  ["G3 (Express)", "G2 (Normal Academic)"], key="pa_stream")
         pa_subject = pm2.selectbox("Subject", ["Mathematics", "Additional Mathematics"], key="pa_subject")
-        pa_level   = pm3.selectbox("Level",   ["Sec 1", "Sec 2", "Sec 3/4", "Sec 5"],   key="pa_level")
+        pa_level   = pm3.selectbox("Level",   ["Sec 1", "Sec 2", "Sec 3", "Sec 4", "Sec 5"],   key="pa_level")
 
         uploaded = st.file_uploader("Choose exam paper", type=["pdf","png","jpg","jpeg","webp"])
         if uploaded:

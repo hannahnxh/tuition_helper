@@ -24,7 +24,7 @@ def _ts():
     return int(datetime.now().timestamp() * 1000)
 
 def _slug(title: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9]+", "_", title)[:40].strip("_") or "paper"
+    return re.sub(r"[^a-zA-Z0-9]+", "_", title).strip("_") or "paper"
 
 
 # ── Students ──────────────────────────────────────────────────────────────────
