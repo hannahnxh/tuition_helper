@@ -27,6 +27,7 @@ html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
 .stApp { background: #f8f9fc; color: #1e293b; }
 [data-testid="stSidebar"] { background: #ffffff !important; border-right: 1px solid #e2e8f0; }
 [data-testid="stSidebar"] * { color: #475569 !important; }
+[data-testid="stSidebarCollapseButton"] { display: none !important; }
 .mt-card {
     background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
     padding: 18px 20px; margin-bottom: 12px;
@@ -113,15 +114,28 @@ def _group_questions(questions):
         groups[key].append(q)
     return [(k, groups[k]) for k in seen_keys]
 
+def _expand_to_full_questions(question_ids, full_qbank):
+    """Expand a list of selected question IDs to include all sibling parts of each parent question."""
+    by_id = {q["id"]: q for q in full_qbank}
+    selected_qs = [by_id[qid] for qid in question_ids if qid in by_id]
+    if not selected_qs:
+        return list(question_ids)
+    bases = {(q.get("paperTitle", ""), _base_num(q.get("number", "0"))) for q in selected_qs}
+    return [q["id"] for q in full_qbank if (q.get("paperTitle", ""), _base_num(q.get("number", "0"))) in bases]
+
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 
 with st.sidebar:
     st.markdown('<div style="padding:4px 0 18px"><div style="font-size:20px;font-weight:800;color:#1e293b">YAYTuition</div><div style="font-size:11px;color:#94a3b8;margin-top:2px">SG Tuition Dashboard</div></div>', unsafe_allow_html=True)
-    page = st.radio("Nav", ["Students", "Syllabus", "Paper Analyser", "Question Bank", "Practice Papers", "Settings"], label_visibility="collapsed")
+    page = st.radio("Nav", ["Students", "Syllabus", "Paper Analyser", "Question Bank", "Practice Papers", "Settings"], label_visibility="collapsed", key="sidebar_page")
     st.markdown("---")
     st.download_button("Export Backup", data=storage.export_backup(),
         file_name=f"yaytuition-backup-{date.today()}.json", mime="application/json", use_container_width=True)
     st.markdown('<div style="color:#94a3b8;font-size:10px;text-align:center;margin-top:4px">Save to Google Drive</div>', unsafe_allow_html=True)
+
+# Clear student selection when navigating away from Students page
+if "Students" not in page:
+    st.session_state.pop("selected_student_id", None)
 
 if "api_key" not in st.session_state:
     from pathlib import Path
@@ -445,11 +459,15 @@ elif "Practice Papers" in page:
         st.markdown("### Build a Practice Paper")
         st.markdown('<p style="color:#64748b;font-size:13px;margin-bottom:16px">Filter questions from your Question Bank, select the ones you want, then save as a practice paper.</p>', unsafe_allow_html=True)
 
-        # Deferred checkbox clear — must happen before any checkbox widgets render
+        # Persistent selection set — survives filter changes (unlike widget keys which
+        # Streamlit clears when a widget is not rendered in the current run).
+        if "pp_selected_ids" not in st.session_state:
+            st.session_state["pp_selected_ids"] = set()
+        _sel: set = st.session_state["pp_selected_ids"]
+
+        # Deferred checkbox clear after saving a paper
         if st.session_state.pop("pp_do_clear", False):
-            for key in list(st.session_state.keys()):
-                if key.startswith("pp_q_") or key.startswith("pp_g_"):
-                    del st.session_state[key]
+            _sel.clear()
 
         if not qbank:
             st.markdown('<div style="text-align:center;padding:40px 0;color:#94a3b8"><div style="font-size:13px">No questions yet — upload papers in the Paper Analyser first.</div></div>', unsafe_allow_html=True)
@@ -474,36 +492,45 @@ elif "Practice Papers" in page:
 
             st.markdown(f'<div style="color:#94a3b8;font-size:12px;margin:8px 0 12px">{len(filtered_q)} questions match your filters</div>', unsafe_allow_html=True)
 
-            # "Select all" / "Clear" operate on native checkbox session state keys
             ca, cb = st.columns([1, 1])
             if ca.button("Select all visible", use_container_width=True):
                 for q in filtered_q:
-                    st.session_state[f"pp_q_{q['id']}"] = True
+                    _sel.add(q["id"])
                 st.rerun()
             if cb.button("Clear selection", use_container_width=True):
-                for key in list(st.session_state.keys()):
-                    if key.startswith("pp_q_"):
-                        st.session_state[key] = False
+                _sel.clear()
                 st.rerun()
 
             st.markdown("")
             # Group by paper + base question number so parts stay together
             for (paper_name, base), group_qs in _group_questions(filtered_q):
-                all_in_group = all(st.session_state.get(f"pp_q_{q['id']}", False) for q in group_qs)
+                all_in_group = all(q["id"] in _sel for q in group_qs)
 
                 gh_cb, gh_label = st.columns([1, 11])
-                grp_check = gh_cb.checkbox("", value=all_in_group, key=f"pp_g_{paper_name}_{base}")
+                grp_check = gh_cb.checkbox("", value=all_in_group, key=f"pp_g_{paper_name}_{base}", label_visibility="hidden")
                 if grp_check != all_in_group:
                     for q in group_qs:
-                        st.session_state[f"pp_q_{q['id']}"] = grp_check
+                        if grp_check:
+                            _sel.add(q["id"])
+                        else:
+                            _sel.discard(q["id"])
                     st.rerun()
                 gh_label.markdown(f'<div style="font-size:11px;color:#94a3b8;padding-top:6px">{paper_name} · Q{base}</div>', unsafe_allow_html=True)
 
                 for q in group_qs:
                     qid = q["id"]
                     pad, col_cb, col_body = st.columns([1, 1, 10])
-                    # Let Streamlit own the checkbox state natively via its key
-                    col_cb.checkbox("", key=f"pp_q_{qid}")
+                    # Pre-seed the widget value from the persistent set on every render,
+                    # so it survives filter changes even when the widget wasn't rendered.
+                    st.session_state[f"pp_q_{qid}"] = qid in _sel
+
+                    def _on_q_change(qid=qid):
+                        if st.session_state.get(f"pp_q_{qid}"):
+                            st.session_state["pp_selected_ids"].add(qid)
+                        else:
+                            st.session_state["pp_selected_ids"].discard(qid)
+
+                    col_cb.checkbox("", key=f"pp_q_{qid}", on_change=_on_q_change, label_visibility="hidden")
                     with col_body:
                         marks_badge = f'<span style="background:#f8fafc;border:1px solid #e2e8f0;color:#64748b;border-radius:4px;padding:2px 8px;font-size:11px">{q["marks"]} marks</span>' if q.get("marks") else ""
                         st.markdown(
@@ -518,8 +545,7 @@ elif "Practice Papers" in page:
                                 st.image(img_bytes, use_container_width=True)
                 st.markdown('<hr style="border-color:#f1f5f9;margin:8px 0">', unsafe_allow_html=True)
 
-            # Collect selected IDs from native checkbox state across ALL qbank questions
-            selected_ids = [q["id"] for q in qbank if st.session_state.get(f"pp_q_{q['id']}", False)]
+            selected_ids = list(_sel)
             n_sel = len(selected_ids)
 
             st.markdown("---")
@@ -548,7 +574,8 @@ elif "Practice Papers" in page:
             st.markdown('<div style="text-align:center;padding:40px 0;color:#94a3b8"><div style="font-size:13px">No practice papers yet — create one in the Build tab.</div></div>', unsafe_allow_html=True)
         else:
             for paper in reversed(papers):
-                qs = [qbank_by_id[qid] for qid in paper["questionIds"] if qid in qbank_by_id]
+                expanded_ids = _expand_to_full_questions(paper["questionIds"], qbank)
+                qs = [qbank_by_id[qid] for qid in expanded_ids if qid in qbank_by_id]
                 total_marks = sum(q.get("marks", 0) or 0 for q in qs)
                 created = paper["createdAt"][:10]
                 with st.expander(f"**{paper['title']}** · {len(qs)} questions{' · ' + str(total_marks) + ' marks' if total_marks else ''} · {created}"):
@@ -561,8 +588,8 @@ elif "Practice Papers" in page:
                                     st.session_state[pdf_key] = paper_export.build_practice_html(
                                         paper["title"], _group_questions(qs), storage.load_page_image
                                     )
-                                st.rerun()
-                        else:
+                        # Check again — may have just been generated above
+                        if pdf_key in st.session_state:
                             st.download_button(
                                 "Download (open → Save as PDF)",
                                 data=st.session_state[pdf_key],
@@ -578,6 +605,7 @@ elif "Practice Papers" in page:
                             st.rerun()
 
                     st.markdown("")
+                    seen_figs: set = set()
                     for (_, base), group_qs in _group_questions(qs):
                         for q in group_qs:
                             cn, cb = st.columns([1, 11])
@@ -591,9 +619,12 @@ elif "Practice Papers" in page:
                                     unsafe_allow_html=True
                                 )
                                 if q.get("hasFigure"):
-                                    img_bytes = storage.load_page_image(q.get("paperTitle",""), q.get("page", 1))
-                                    if img_bytes:
-                                        st.image(img_bytes, use_container_width=True)
+                                    fig_key = (q.get("paperTitle", ""), q.get("page", 1))
+                                    if fig_key not in seen_figs:
+                                        img_bytes = storage.load_page_image(q.get("paperTitle",""), q.get("page", 1))
+                                        if img_bytes:
+                                            st.image(img_bytes, use_container_width=True)
+                                        seen_figs.add(fig_key)
                         st.markdown('<hr style="border-color:#f1f5f9;margin:8px 0">', unsafe_allow_html=True)
 
 

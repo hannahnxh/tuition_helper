@@ -36,6 +36,7 @@ def build_practice_html(title: str, grouped_questions: list, load_image_fn) -> b
 
     # ── Build question HTML ───────────────────────────────────────────────────
     body_parts: list[str] = []
+    seen_figures: set = set()  # tracks (paper_title, page) pairs already embedded
     for (paper_name, _base), group_qs in grouped_questions:
         group_html: list[str] = []
         for q in group_qs:
@@ -50,9 +51,12 @@ def build_practice_html(title: str, grouped_questions: list, load_image_fn) -> b
 
             fig_html = ""
             if q.get("hasFigure"):
-                img_bytes = load_image_fn(q.get("paperTitle", ""), q.get("page", 1))
-                if img_bytes:
-                    fig_html = f'<div class="figure"><img src="{_b64_img(img_bytes)}" alt="figure"></div>'
+                fig_key = (q.get("paperTitle", ""), q.get("page", 1))
+                if fig_key not in seen_figures:
+                    img_bytes = load_image_fn(q.get("paperTitle", ""), q.get("page", 1))
+                    if img_bytes:
+                        fig_html = f'<div class="figure"><img src="{_b64_img(img_bytes)}" alt="figure"></div>'
+                    seen_figures.add(fig_key)
 
             group_html.append(f"""
         <div class="question">

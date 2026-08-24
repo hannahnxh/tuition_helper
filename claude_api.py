@@ -42,6 +42,25 @@ _TOPIC_ALIASES = {
 _TOPIC_SHORT = ", ".join(_TOPIC_ALIASES.keys())
 
 
+def _salvage_json(raw: str) -> dict:
+    """Extract all complete question objects from a truncated JSON response."""
+    title_m = re.search(r'"paperTitle"\s*:\s*"((?:[^"\\]|\\.)*)"', raw)
+    title = title_m.group(1) if title_m else "Unknown Paper"
+
+    questions = []
+    for m in re.finditer(r'\{[^{}]*\}', raw):
+        candidate = m.group()
+        if '"number"' in candidate:
+            try:
+                q = json.loads(candidate)
+                if "number" in q:
+                    questions.append(q)
+            except json.JSONDecodeError:
+                pass
+
+    return {"paperTitle": title, "questions": questions}
+
+
 def analyse_paper(file_bytes: bytes, media_type: str, api_key: str) -> dict:
     client = anthropic.Anthropic(api_key=api_key)
 
@@ -89,7 +108,7 @@ Extract every numbered question and lettered sub-part separately."""
 
     message = client.messages.create(
         model="claude-haiku-4-5-20251001",
-        max_tokens=8000,
+        max_tokens=8096,
         messages=[
             {
                 "role": "user",
@@ -110,10 +129,9 @@ Extract every numbered question and lettered sub-part separately."""
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        if match:
-            data = json.loads(match.group())
-        else:
+        # Response may have been truncated — salvage all complete question objects
+        data = _salvage_json(raw)
+        if not data["questions"]:
             raise ValueError(f"Could not parse JSON from Claude response: {raw[:300]}")
 
     # Expand topic aliases
